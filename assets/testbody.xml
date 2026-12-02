@@ -1,21 +1,21 @@
 <mujoco model="testbody">
     <compiler angle="radian" eulerseq="XYZ" inertiafromgeom="false" />
-    <option timestep="0.002" integrator="implicitfast" />
+    <option timestep="0.0002" integrator="implicitfast" />
     <asset>
         <mesh name="tibia_1" file="meshes/tibia_1.stl" scale="0.001 0.001 0.001" />
-        <mesh name="mainBody_1" file="meshes/mainBody_1.stl" scale="0.001 0.001 0.001" />
+        <mesh name="mainBody_1" file="meshes/hip_1.stl" scale="0.001 0.001 0.001" />
         <mesh name="thigh_1" file="meshes/thigh_1.stl" scale="0.001 0.001 0.001" />
     </asset>
     <worldbody>
         <light directional="true" pos="-0.5 0.5 3" dir="0 0 -1" />
-        <body name="mainBody_1" pos="0.0 0.0 0.25" euler="0.0 -0.0 0.0">
+        <body name="mainBody_1" pos="0.0 0.0 0.5" euler="0.0 -0.0 0.0">
             <geom name="mainBody_1_geom" rgba="0.6 0.1 0 1" type="mesh" mesh="mainBody_1"
                 pos="0 0 0" euler="0 0 0" contype="0" conaffinity="0" group="2" />
             <inertial mass="0.13236484893740505"
                 pos="3.110141541820151e-14 0.025182966147232637 0.0"
                 fullinertia="3.048009686212289e-05 6.580631187428594e-06 3.0480096885364402e-05 9.910496840176409e-17 -1.5081269566508125e-21 0.0" />
             <body name="thigh_1" pos="0.0 0.0 0.0" euler="0.0 -0.0 0.0">
-                <joint name="Revolute-1" type="hinge" axis="0.0 1.0 0.0" pos="0.0 0.0 0.0"
+                <joint name="hip" type="hinge" axis="0.0 1.0 0.0" pos="0.0 0.0 0.0"
                     range="-0.610865 0.785398" limited="true" />
                 <geom name="thigh_1_geom" type="mesh" rgba="0.1 0 0.6 1" mesh="thigh_1" pos="0 0 0"
                     euler="0 0 0" contype="0" conaffinity="0" group="2" />
@@ -23,7 +23,7 @@
                     pos="0.029996883412452463 0.007804595114323353 -0.029996883412344934"
                     fullinertia="0.00040553981228264393 0.0007070908350269066 0.000405539812721219 3.9137816947814154e-05 0.0002905788556975352 -3.91378169463984e-05" />
                 <body name="tibia_1" pos="0.0 0.0 0.0" euler="0.0 -0.0 0.0">
-                    <joint name="Revolute-2" type="hinge" axis="0.0 1.0 0.0"
+                    <joint name="knee" type="hinge" axis="0.0 1.0 0.0"
                         pos="0.056569 -0.025 -0.056569" range="-1.22173 1.22173" limited="true" />
                     <geom name="tibia_1_geom" type="mesh" rgba="0.1 0.3 0.1 1" mesh="tibia_1"
                         pos="0 0 0" euler="0 0 0" contype="0" conaffinity="0" group="2" />
@@ -33,15 +33,14 @@
                     <body name="fingertip" pos="0.0 0.002 -0.2">
                         <geom contype="0" name="fingertip" pos="0 0 0" rgba="0.0 0.8 0.6 1"
                             size=".01" type="sphere" />
-                    </bo
-                    dy>
+                    </body>
                 </body>
             </body>
         </body>
 
     </worldbody>
     <actuator>
-        <position name="hip" joint="Revolute-1"></position>
-        <position name="knee" joint="Revolute-2"></position>
+        <position name="hip" joint="hip" ctrlrange="-1.0 1.0"></position>
+        <position name="knee" joint="knee" ctrlrange="-1.0 1.0"></position>
     </actuator>
 </mujoco>

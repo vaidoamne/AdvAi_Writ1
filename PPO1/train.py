@@ -8,13 +8,13 @@ from stable_baselines3.common.env_util import make_vec_env
 from stable_baselines3.common.vec_env import SubprocVecEnv, VecNormalize
 
 
-from leg_env import Walker2dEnv
+from leg import LegSuspension
 
 def main(total_timesteps: int, n_envs: int, out_dir: str):
     out = Path(out_dir)
     out.mkdir(exist_ok = True) 
     
-    env = make_vec_env(Walker2dEnv, n_envs=n_envs, seed = 0, vec_env_cls=SubprocVecEnv)
+    env = make_vec_env(LegSuspension, n_envs=n_envs, seed = 0, vec_env_cls=SubprocVecEnv)
     
     env = VecNormalize(env, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=0.99)
     
@@ -41,12 +41,12 @@ def main(total_timesteps: int, n_envs: int, out_dir: str):
     checkpoint = CheckpointCallback(
         save_freq = max(500_000//n_envs, 1),
         save_path = str(out/"checkpoints"),
-        name_prefix ="cassie",
+        name_prefix ="leg",
         save_vecnormalize = True,
     )
     
     model.learn(total_timesteps= total_timesteps, callback = checkpoint, progress_bar = True)
-    model.save(out / "barkour_ppo_final")
+    model.save(out / "suspension_ppo_final")
     env.save(str(out / "vecnormalize.pkl"))
     env.close()
     
