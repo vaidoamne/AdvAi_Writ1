@@ -104,14 +104,13 @@ class LegSuspension(gym.Env):
             -np.inf, np.inf, shape=(obs_dim,), dtype=np.float32
         )
 
-        #?reward-term weights, all 1.0 by default (tune these, not the formulas)
         self.w = dict(
-            r_recovery = 1.0,
+            r_recovery = 0.8,
             r_response_time = 0.3,
-            p_proportionality = 0.3,
-            p_energy_use = 0.1,
+            p_proportionality = 0.2,
+            p_energy_use = 0.05,
             p_smoothness = 0.01,
-            p_alive = 0.5
+            p_alive = 0.1
         )
         self.ep = None
         self._viewer = None
