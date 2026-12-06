@@ -14,19 +14,20 @@
             <inertial mass="0.13236484893740505"
                 pos="3.110141541820151e-14 0.025182966147232637 0.0"
                 fullinertia="3.048009686212289e-05 6.580631187428594e-06 3.0480096885364402e-05 9.910496840176409e-17 -1.5081269566508125e-21 0.0" />
-            <body name="thigh_1" pos="0.0 0.0 0.0"  euler="0.0 -0.0 0.0">
+            <body name="thigh_1" pos="0.0 0.0 0.0" euler="0.0 -0.0 0.0">
                 <joint name="hip" type="hinge" axis="0.0 1.0 0.0" pos="0.0 0.0 0.0"
-                    range="-0.610865 0.785398" limited="true" armature="0.01" damping="0.1"  />
-                <geom name="thigh_1_geom" type="mesh" 
-                 rgba="0.1 0 0.6 1" mesh="thigh_1" pos="0 0 0"
+                    range="-0.610865 0.785398" limited="true" armature="0.01" damping="0.1" />
+                <geom name="thigh_1_geom" type="mesh"
+                    rgba="0.1 0 0.6 1" mesh="thigh_1" pos="0 0 0"
                     euler="0 0 0" contype="0" conaffinity="0" group="2" />
                 <inertial mass="2.6486159062882321"
                     pos="0.029996883412452463 0.007804595114323353 -0.029996883412344934"
                     fullinertia="0.00040553981228264393 0.0007070908350269066 0.000405539812721219 3.9137816947814154e-05 0.0002905788556975352 -3.91378169463984e-05" />
-                <body name="tibia_1" pos="0.0 0.0 0.0" euler="0.0 -0.0 0.0" >
+                <body name="tibia_1" pos="0.0 0.0 0.0" euler="0.0 -0.0 0.0">
                     <joint name="knee" type="hinge" axis="0.0 1.0 0.0"
-                        pos="0.056569 -0.025 -0.056569" range="-1.22173 1.22173" limited="true" armature="0.01"  damping="0.1" />
-                    <geom name="tibia_1_geom" type="mesh"  rgba="0.1 0.3 0.1 1" mesh="tibia_1"
+                        pos="0.056569 -0.025 -0.056569" range="-1.22173 1.22173" limited="true"
+                        armature="0.01" damping="0.1" />
+                    <geom name="tibia_1_geom" type="mesh" rgba="0.1 0.3 0.1 1" mesh="tibia_1"
                         pos="0 0 0" euler="0 0 0" contype="0" conaffinity="0" group="2" />
                     <inertial mass="2.588042210849052"
                         pos="0.02919763682503221 -0.015 -0.11526563912426918"
@@ -34,6 +35,7 @@
                     <body name="fingertip" pos="0.0 0.002 -0.2">
                         <geom contype="0" name="fingertip" pos="0 0 0" rgba="0.0 0.8 0.6 1"
                             size=".01" type="sphere" />
+                        <inertial pos="0 0 0" mass="0.001" diaginertia="1e-8 1e-8 1e-8" />
                     </body>
                 </body>
             </body>
@@ -41,7 +43,7 @@
 
     </worldbody>
     <actuator>
-    <motor name="hip"  joint="hip"  ctrlrange="-1.0 1.0" gear="6"/>
-    <motor name="knee" joint="knee" ctrlrange="-1.0 1.0" gear="6"/>
-</actuator>
+        <motor name="hip" joint="hip" ctrlrange="-1.0 1.0" gear="6" />
+        <motor name="knee" joint="knee" ctrlrange="-1.0 1.0" gear="6" />
+    </actuator>
 </mujoco>
