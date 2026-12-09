@@ -32,7 +32,7 @@
                     <inertial mass="2.588042210849052"
                         pos="0.02919763682503221 -0.015 -0.11526563912426918"
                         fullinertia="0.0008676712507092212 0.0010583716820936461 0.00022840219747142002 -5.421010862427522e-20 -0.0003809255949778344 -2.168404344971009e-19" />
-                    <body name="fingertip" pos="0.0 0.002 -0.2">
+                    <body name="fingertip" pos="-0.01 -0.02 -0.2">
                         <geom contype="0" name="fingertip" pos="0 0 0" rgba="0.0 0.8 0.6 1"
                             size=".01" type="sphere" />
                         <inertial pos="0 0 0" mass="0.001" diaginertia="1e-8 1e-8 1e-8" />
@@ -42,6 +42,7 @@
         </body>
 
     </worldbody>
+
     <actuator>
         <motor name="hip" joint="hip" ctrlrange="-1.0 1.0" gear="6" />
         <motor name="knee" joint="knee" ctrlrange="-1.0 1.0" gear="6" />

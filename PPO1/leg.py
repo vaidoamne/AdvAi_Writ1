@@ -11,10 +11,11 @@ ACTUATED = ("hip", "knee")
 
 #?the 5 push directions as angles in the x-z plane: 0 deg = straight up (+z),
 #?-90 deg = from the left (+x), +90 deg = from the right (-x), +/-45 deg between
-PUSH_ANGLES = np.deg2rad([0, -90, 90, -45, 45])
+
+PUSH_ANGLES = np.deg2rad(np.linspace(-90.,90.,360))
 #PUSH_ANGLES = np.deg2rad([0, 0, 0, 0, 0])
-MIN_PUSH = 5.0                 #?N, lower bound of the random push magnitude
-MAX_PUSH = 15.0                 #?N, upper bound of the random push magnitude
+MIN_PUSH = 25.0                 #?N, lower bound of the random push magnitude
+MAX_PUSH = 30.0                 #?N, upper bound of the random push magnitude
 PUSH_TIME = (0.1, 1.5)         #?s, random push duration range
 POSE_TOL = 0.2                 #?rad, per-joint tolerance for "recovered to home"
 STOP_SPEED = 0.1              #?rad/s, below this a joint counts as stopped

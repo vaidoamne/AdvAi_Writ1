@@ -46,8 +46,9 @@ def main(model_path: str, stats_path: str, out_dir: str):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", default="runs/suspension_ppo_final.zip")
-    parser.add_argument("--stats", default="runs/vecnormalize.pkl")
+    parser.add_argument("--model", default="A:/Adv Ai in Robotics/AdvAiWrit1/PPO1/runs/2F5D2L_3000k_final.zip")
+    parser.add_argument("--stats", default="A:/Adv Ai in Robotics/AdvAiWrit1/PPO1/runs/2F5D2L_3000k_vecnormalize.pkl")
     parser.add_argument("--out", default="runs")
     args = parser.parse_args()
     main(args.model, args.stats, args.out)
+ 
