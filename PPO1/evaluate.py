@@ -13,7 +13,13 @@ from run_log import EpisodeLog, plot_run, run_name
 STAGE_NAMES = ("starting", "compressed", "recovered")
 
 
-def main(model_path: str, stats_path: str, out_dir: str):
+def main(out_dir: str, name: str, model_path: str | None, stats_path: str | None, n_episodes: int):
+    #? same layout as train.py: the run folder out_dir/name holds the model, its VecNormalize stats
+    #? and the eval logs and plots; --model / --stats override the files (e.g. for older flat runs)
+    out = Path(out_dir) / name
+    model_path = model_path or str(out / "suspension_ppo_final.zip")
+    stats_path = stats_path or str(out / "vecnormalize.pkl")
+
     #?Monitor adds the episode return and length to info, as in training
     venv = DummyVecEnv([lambda: Monitor(LegSuspension(render_mode="human"))])
 
@@ -27,7 +33,8 @@ def main(model_path: str, stats_path: str, out_dir: str):
     #?every evaluation episode is logged step by step
     log = EpisodeLog(n_envs=1, trace_every=1)
     obs = venv.reset()
-    while env._viewer is None or env._viewer.is_running():
+    #? stops after n_episodes finished episodes, or earlier if the viewer window is closed
+    while len(log.episodes) < n_episodes and (env._viewer is None or env._viewer.is_running()):
         action, _ = model.predict(obs, deterministic=True)
         obs, _, done, info = venv.step(action)
 
@@ -35,10 +42,11 @@ def main(model_path: str, stats_path: str, out_dir: str):
             print(f"episode {row['episode']}: {row['length']} steps ({row['length'] * env.dt:.1f} s), "
                   f"return {row['return']:.1f}, stage reached {STAGE_NAMES[row['stage']]}")
         time.sleep(env.dt)
+    venv.close()
 
     if log.episodes:
         run = f"{run_name()}_eval"
-        log_dir, plot_dir = Path(out_dir) / "logging" / run, Path(out_dir) / "plots" / run
+        log_dir, plot_dir = out / "logging" / run, out / "plots" / run
         log.save(log_dir)
         plot_run(log_dir, plot_dir)
         print(f"saved {log_dir} and {plot_dir}")
@@ -46,9 +54,14 @@ def main(model_path: str, stats_path: str, out_dir: str):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", default="A:/Adv Ai in Robotics/AdvAiWrit1/PPO1/runs/2F5D2L_3000k_final.zip")
-    parser.add_argument("--stats", default="A:/Adv Ai in Robotics/AdvAiWrit1/PPO1/runs/2F5D2L_3000k_vecnormalize.pkl")
-    parser.add_argument("--out", default="runs")
+    parser.add_argument("--out", type = str, default="spec_runs")
+    #? the run folder inside --out, the same --name that was given to train.py
+    parser.add_argument("--name", type = str, default="final")
+    #? optional overrides, default to out/name/suspension_ppo_final.zip and out/name/vecnormalize.pkl
+    parser.add_argument("--model", type = str, default=None)
+    parser.add_argument("--stats", type = str, default=None)
+    #? number of evaluation episodes before the run stops and the logs are saved
+    parser.add_argument("--episodes", type = int, default=500)
     args = parser.parse_args()
-    main(args.model, args.stats, args.out)
+    main(args.out, args.name, args.model, args.stats, args.episodes)
  

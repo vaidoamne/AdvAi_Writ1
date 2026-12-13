@@ -12,11 +12,11 @@ ACTUATED = ("hip", "knee")
 #?the 5 push directions as angles in the x-z plane: 0 deg = straight up (+z),
 #?-90 deg = from the left (+x), +90 deg = from the right (-x), +/-45 deg between
 
-PUSH_ANGLES = np.deg2rad(np.linspace(-90.,90.,360))
-#PUSH_ANGLES = np.deg2rad([0, 0, 0, 0, 0])
-MIN_PUSH = 25.0                 #?N, lower bound of the random push magnitude
-MAX_PUSH = 30.0                 #?N, upper bound of the random push magnitude
-PUSH_TIME = (0.1, 1.5)         #?s, random push duration range
+PUSH_ANGLES = np.deg2rad(np.linspace(-90.0,90.0,360))
+#PUSH_ANGLES = np.deg2rad([-90, -45, 0, 45, 90])
+MIN_PUSH = 0.5                 #?N, lower bound of the random push magnitude
+MAX_PUSH = 1.0                 #?N, upper bound of the random push magnitude
+PUSH_TIME = (0.1, 2)         #?s, random push duration range
 POSE_TOL = 0.2                 #?rad, per-joint tolerance for "recovered to home"
 STOP_SPEED = 0.1              #?rad/s, below this a joint counts as stopped
 MIN_RETURN_ENERGY = 0.1        #?J, motor energy needed after the push for a return to count
@@ -31,15 +31,15 @@ OBS_NAMES = (
 
 #?displacement reward: paid while the push acts, for a fingertip rise inside this band
 #?above its home height, peaking at the band midpoint (0.10 m) with an exponential kernel
-DISPLACE_BAND = (0.075, 0.125) #?m above the home fingertip height
-DISPLACE_SIGMA = 0.0125        #?m, kernel width; the band edges get exp(-4) = 2% of the peak
-OVERSHOOT_SCALE = 0.025        #?m, growth length of the exponential penalty above the band
+DISPLACE_BAND = (0.055, 0.105) #?m above the home fingertip height
+DISPLACE_SIGMA = 0.02        #?m, kernel width; the band edges get exp(-4) = 2% of the peak
+OVERSHOOT_SCALE = 0.015        #?m, growth length of the exponential penalty above the band
 HEIGHT_PENALTY = 15.0          #?paid once when the fingertip rises past max_height
 TIMEOUT_PENALTY = 0.2          #?paid once when the episode times out or the leg gets stuck
 
 #?push arrow: length is proportional to force (5-15 N -> 0.10-0.30 m), head on the
 #?fingertip surface; colour runs through these stops, evenly spaced from MIN_PUSH to MAX_PUSH
-ARROW_SCALE = 0.02             #?m of arrow per N
+ARROW_SCALE = 0.1             #?m of arrow per N
 ARROW_WIDTH = 0.01             #?m, shaft radius
 ARROW_COLORS = np.array([      #?blue -> green -> yellow -> orange -> red
     [0, 0, 1], [0, 1, 0], [1, 1, 0], [1, 0.5, 0], [1, 0, 0],
@@ -52,22 +52,19 @@ GHOST_RUNNING, GHOST_FAILED, GHOST_RECOVERED = np.array(
 
 @dataclass
 class _Episode:
-    """Per-episode state. One object instead of loose attributes, so every field
-    is created in exactly one place (reset) and cannot drift out of sync."""
-
-    start_q: np.ndarray        #?home pose = the joint angles this episode starts in
-    force: np.ndarray          #?world-frame push vector applied to the fingertip
-    push_steps: int            #?number of env steps the push lasts
-    home_tip: np.ndarray       #?fingertip position at the home pose (ghost + height ref)
+    start_q: np.ndarray        #? home pose = the joint angles this episode starts in
+    force: np.ndarray          #? world-frame push vector applied to the fingertip
+    push_steps: int            #? number of env steps the push lasts
+    home_tip: np.ndarray       #? fingertip position at the home pose (ghost + height ref)
     prev_action: np.ndarray = field(default_factory=lambda: np.zeros(2))
-    motor_energy: float = 0.0  #?J, sum of |joint torque * angle change| so far
-    push_energy: float = 0.0   #?J, net work the push has done on the fingertip so far
-    return_energy: float = 0.0 #?J, motor energy spent since the push ended
-    excess: float = 0.0        #?J, motor energy beyond the push energy (floored at 0)
-    t: int = 0                 #?env steps taken this episode
-    still: int = 0             #?consecutive post-push steps stuck away from home
+    motor_energy: float = 0.0  #? Joules, sum of |joint torque * angle change| so far
+    push_energy: float = 0.0   #? Joules, measures the energy exerted by the push on the fingertip
+    return_energy: float = 0.0 #? Joules, motor energy spent since the push ended
+    excess: float = 0.0        #? Joules, motor energy beyond the push energy (floored at 0)
+    t: int = 0                 #? env steps taken this episode
+    still: int = 0             #? consecutive post-push steps stuck away from home
     stage: int = STARTING
-    done: bool = False         #?episode has terminated or truncated
+    done: bool = False         #? episode has terminated or truncated
 
 
 class LegSuspension(gym.Env):
@@ -129,7 +126,7 @@ class LegSuspension(gym.Env):
         #?plus r_progress 0.1 x 100 Hz x 2.8 rad (largest joint-space distance) = 28,
         #?so about 108, and 5% of that is about 5.
         self.w = dict(
-            r_displacement=0.8,
+            r_displacement=0.85,
             r_progress=0.1,
             r_target=5.0,
             p_proportionality=0.2,
@@ -169,40 +166,38 @@ class LegSuspension(gym.Env):
     def step(self, action):
         ep = self.ep
 
-        #?Command the motors and advance the sim. The actuators are torque <motor>s
-        #?with gear 6, so ctrl in [-1, 1] is a joint torque of +/-6 N m. MuJoCo
-        #?clamps ctrl to the XML ctrlrange, so no np.clip is needed here. The push
-        #?acts on the fingertip only while inside the push window. mj_step leaves body
-        #?positions one substep behind qpos, so mj_kinematics refreshes them.
-        pushing = ep.t < ep.push_steps
-        q_prev = self.data.qpos[self.q_adr].copy()
-        com_prev = self.data.xipos[self.tip_id].copy()
-        self.data.ctrl[:] = action
-        self.data.xfrc_applied[self.tip_id, :3] = ep.force * pushing
-        mujoco.mj_step(self.model, self.data, nstep=self.frame_skip)
-        mujoco.mj_kinematics(self.model, self.data)
-        ep.t += 1
+        pushing = ep.t < ep.push_steps                                      #? pushing state boolean based on if simulation steps surpassed total push steps
+        q_prev = self.data.qpos[self.q_adr].copy()                          #? store previous position information
+        com_prev = self.data.xipos[self.tip_id].copy()                      #? store previous position of the COM (center of mass) of fingertip
+        self.data.ctrl[:] = action                                          #? we apply the action 
+        self.data.xfrc_applied[self.tip_id, :3] = ep.force * pushing        #? calculate the force applied to the fingertip
+        mujoco.mj_step(self.model, self.data, nstep=self.frame_skip)        #? perform the simulation step
+        mujoco.mj_kinematics(self.model, self.data)                         #? update model pose
+        ep.t += 1                                                           #? advance time steps
 
 
         #?Read back the state and derive the flags the rest of step() needs.
         q, dq = self.data.qpos[self.q_adr], self.data.qvel[self.v_adr]
-        rise = self.data.xpos[self.tip_id, 2] - ep.home_tip[2]  #?fingertip height above home
-        dev = np.abs(q - ep.start_q)              #?per-joint distance from home
-        after = ep.t >= ep.push_steps             #?True once the push has finished
-        home = np.all(dev <= POSE_TOL)            #?both joints back within 0.3 rad
-
-
-        #?Energy over this step. Motor torque and push force are constant across the
-        #?step, so torque * angle change and force * displacement are its exact work.
-        #?The push acts at the body's centre of mass (xipos), so that is the point
-        #?whose displacement counts. drive is the motors' work beyond carrying the leg
+        rise = self.data.xpos[self.tip_id, 2] - ep.home_tip[2]              #? fingertip height difference compared to initial starting position
+        dev = np.abs(q - ep.start_q)                                        #? deviation from starting position for each joint
+        after = ep.t >= ep.push_steps                                       #? True once the push has finished
+        home = np.all(dev <= POSE_TOL)                                      #? Check if both joints are back to initial position (within tolerance POSE_TOL 0.2 rad)
+        
+        #? This section calculates the energy used over this step.
+        #* formula used is : torque * change of angle and force * displacement
+        #? this is possible because the motor torque and push force are constant over a timestep
+        #? the push is applied at the center of mass , xipos, and as such that is the point used to measure displacement
+        #? drive is the total work or effort the motors have performed since the last step
         #?(qfrc_bias = gravity and Coriolis): positive means the motors moved the leg themselves.
-        torque = self.data.qfrc_actuator[self.v_adr]
-        step_energy = np.sum(np.abs(torque * (q - q_prev)))
-        ep.motor_energy += step_energy
-        ep.return_energy += (not pushing) * step_energy
-        ep.push_energy += self.data.xfrc_applied[self.tip_id, :3] @ (self.data.xipos[self.tip_id] - com_prev)
-        drive = (torque - self.data.qfrc_bias[self.v_adr]) @ (q - q_prev)
+        
+        torque = self.data.qfrc_actuator[self.v_adr]                                                            #? get torque
+        step_energy = np.sum(np.abs(torque * (q - q_prev)))                                                     #? calculate energy used in this step
+                                                                                                                
+                                                                                                                #? UPDATES
+        ep.motor_energy += step_energy                                                                          #? total motor energy for episode
+        ep.return_energy += (not pushing) * step_energy                                                         #? energy used to return to initial position
+        ep.push_energy += self.data.xfrc_applied[self.tip_id, :3] @ (self.data.xipos[self.tip_id] - com_prev)   #? total push energy applied
+        drive = (torque - self.data.qfrc_bias[self.v_adr]) @ (q - q_prev)                                       
 
 
         #?Stuck timer and the 3-stage machine. `still` counts consecutive post-push
@@ -211,6 +206,13 @@ class LegSuspension(gym.Env):
         #?Reaching home only counts as RECOVERED if the motors brought the leg back:
         #?they must have spent MIN_RETURN_ENERGY since the push ended, so a leg
         #?that falls home under gravity alone (zero action) does not count.
+        
+        #? In order to know whether the robot is moving or not we compute a 3 stage machine 
+        #? this counts consecutive steps that are stationary while also not in home state
+        #? it resets to 0 when one of the conditions fail, for example when the joints move more that STOP_SPEED )
+        #* in order to count as RECOVERED the following must be true:
+        #* energy spent reaching home is above MIN_RETURN_ENERGY, counting from end of push
+        #? this was created in order to not reward a leg that simply falls from gravity 
         ep.still = (ep.still + 1) * (after and not home and np.all(np.abs(dq) < STOP_SPEED))
         if ep.stage == STARTING and after and not home:
             ep.stage = COMPRESSED
@@ -222,56 +224,81 @@ class LegSuspension(gym.Env):
         #?in Wiberg et al. 2023). Failures: the fingertip rises more than max_height
         #?above home (HEIGHT_PENALTY), or the leg is stuck for max_response_time
         #?(5 s = 500 steps) or runs out of time (TIMEOUT_PENALTY).
-        too_high = rise > self.max_height
-        stuck = ep.still >= self.max_response_time / self.dt
-        terminated = bool(ep.stage == RECOVERED or too_high or stuck)
-        truncated = ep.t >= self.max_episode_steps
+        #? END CONDITION 
+        #* Recovery ends episode (as depicted in Wiberg et al. 2023)
+        #! FAILURE
+        #! fingertip rises above max_height (relative to starting position)
+        #! leg surpasses max_response_time  (5 s in the previously defined still position)
+        #! simulation runs out of time and TIMEOUT_PENALTY is applied
+        too_high = rise > self.max_height                               #? too compliant, does not fight back on push
+        stuck = ep.still >= self.max_response_time / self.dt            #? does not move for too long
+        terminated = bool(ep.stage == RECOVERED or too_high or stuck)   #? terminate if recovered, too compliant or too slow to move
+        truncated = ep.t >= self.max_episode_steps                      #? if the current steps are under the max steps allowed 
         ep.done = terminated or truncated
         if too_high:
-            failure = HEIGHT_PENALTY
+            failure = HEIGHT_PENALTY                                    #? update penalty based on reason
         elif ep.done and ep.stage != RECOVERED:
-            failure = TIMEOUT_PENALTY
+            failure = TIMEOUT_PENALTY                                   #? update penalty based on reason
         else:
             failure = 0.0
 
 
-        #?Reward terms (penalties are already negative, so reward is a plain sum).
+        #? Reward terms (penalties are already negative, so reward is a plain sum).
         yielding = drive <= 0 or np.all(np.abs(dq) < STOP_SPEED)
+        
+        #? in order to define a spring behaviour we have to teach it an idealised behaviour 
+        #? this displacement band refers to the compliance of the spring and can be tuned
+        #? a close band results in a stiffer suspension 
+        #? a far away band results in a complaint spring
+        #? the band size reflects the response of the spring                         
         in_band = DISPLACE_BAND[0] <= rise <= DISPLACE_BAND[1]
         d_prev = np.linalg.norm(q_prev - ep.start_q)
         d = np.linalg.norm(q - ep.start_q)
-        excess = max(0.0, ep.motor_energy - ep.push_energy)
+        
+        #? excess energy is calculated by the difference between the energy the push applied vs the energy the motors exerted to stay within band and recover
+        excess = max(0.0, ep.motor_energy - ep.push_energy)  
         terms = {
-            #?up to 1 while the push acts and the fingertip rise is inside the band,
-            #?peaking at the band midpoint. Paid only if the motors are not driving
-            #?the leg there themselves: they yield, resist, or the leg is still.
+            #? max displacement reward is 1 and is only applied if:
+            #? the pushing force is active
+            #? the finger tip is inside of the band, with max reward at the middle of the band  
+            #? motors are not driving (to not push itself in the band)
             "r_displacement": pushing * in_band * yielding
             * np.exp(-((rise - np.mean(DISPLACE_BAND)) / DISPLACE_SIGMA) ** 2),
-            #?Wiberg et al. (2023) progress term: rate of approach to home,
-            #?(d_prev - d) * control frequency, in rad/s; once the push has stopped,
-            #?and only on steps where the motors do work (none under zero action).
+            
+            #? Wiberg et al. (2023) based progress term which is the rate of approach to home
+            #? calculated with (d_prev - d) * control frequency, in rad/s
+            #? only after push ended
+            #? only on steps the motor are working
             "r_progress": (not pushing) * (step_energy > 0) * (d_prev - d) / self.dt,
-            #?Wiberg et al. (2023) one-off target bonus, paid on the step the leg
-            #?recovers; that step also ends the episode.
+            
+            #? Wiberg et al. (2023) based one off reward when target is reached
+            #? reaching target also ends the episode
             "r_target": float(ep.stage == RECOVERED),
-            #?motor energy spent beyond the energy the push put in. The change in
-            #?the running excess telescopes, so the episode total is -excess_final.
+            
+            #? defining the power efficiency desired, with the motors using the same or less energy to recover 
+            #? than the push exerted to displace it
+            #? final episode total is in -excess_final
             "p_proportionality": -(excess - ep.excess),
-            #?exponential penalty for rising above the band: 0 at the band top, 1 at
-            #?max_height, so the leg learns to brake before the hard limit.
+            
+            #? teaching the robot not to go above the complaince band
+            #? penalty is exponential,
+            #? 0 at band top
+            #? 1 at max height 
             "p_overshoot": -min(1.0, np.expm1(max(0.0, rise - DISPLACE_BAND[1]) / OVERSHOOT_SCALE)
                                 / np.expm1((self.max_height - DISPLACE_BAND[1]) / OVERSHOOT_SCALE)),
-            #?squared change in commanded action, discourages twitchy control.
+            
+            #? the squared change in action which is used to prevent jitteriness 
             "p_smoothness": -np.sum((action - ep.prev_action) ** 2),
-            #?flat per-step cost: -0.2 x weight 0.1 = -0.02 per step (-20 over 10 s).
+            
+            #? in order to prioritise fast recovery we apply a penalty for being alive 
+            #? -0.2 x weight 0.1 = -0.02 per step (-20 over 10 s).
             "p_alive": -0.2,
+            
             "p_failure": -failure,
         }
 
-
-        #?Carry state forward and combine the weighted terms. info carries every
-        #?term raw and weighted (the weighted ones sum to the reward) and the
-        #?observation by name, for logging.
+        #? give state information forward and combine weighted terms
+        #? info contains raw and weighted information and the observation name for logging
         ep.excess = excess
         ep.prev_action = np.array(action)
         weighted = {k: float(self.w[k] * v) for k, v in terms.items()}
@@ -334,14 +361,21 @@ class LegSuspension(gym.Env):
             self._viewer = None
 
     def reset(self, *, seed=None, options=None):
+        
         super().reset(seed=seed)
-        #?mj_resetData clears qpos/qvel, the applied force and ctrl back to defaults.
+        
+        #? mj_resetData clears qpos/qvel 
+        #? sets force and ctrl to defaults
         mujoco.mj_resetData(self.model, self.data)
 
 
         #?Randomise the home pose over the full joint range and record where the
         #?fingertip sits in it (noise-free), then add small noise to the live state
         #?and run forward kinematics so xpos (the fingertip) is valid.
+        
+        #? randomise the home pose over all joints and record fingertip position 
+        #? add small noise to live state
+        #? run forward kinematics such that xpos, fingertip, is valid 
         n = self.reset_noise
         start_q = self.np_random.uniform(*self.jnt_range.T)
         self.data.qpos[self.q_adr] = start_q
@@ -354,12 +388,16 @@ class LegSuspension(gym.Env):
 
         #?Sample this episode's push: one of the 5 directions, a magnitude in
         #?[MIN_PUSH, MAX_PUSH] N, and a duration in PUSH_TIME converted to whole env steps.
+        
+        #? get the push direction for this episode randomly between the list of possible choices
+        #? get the push strength randomly from [MIN_PUSH, MAX_PUSH] range
+        #? get the push duration randomly from PUSH_TIME range and convert to env steps
         th = self.np_random.choice(PUSH_ANGLES)
         force = self.np_random.uniform(MIN_PUSH, MAX_PUSH) * np.array([-np.sin(th), 0.0, np.cos(th)])
         push_steps = round(self.np_random.uniform(*PUSH_TIME) / self.dt)
 
-
-        #?start_q is stored noise-free: it is both the recovery target (home) and the
-        #?reference the stage machine and progress reward compare against.
+        #? store the start position start_q noise free for:
+        #? recovery target position (home)
+        #? comparison with progress reward and state
         self.ep = _Episode(start_q, force, push_steps, home_tip)
         return self._get_obs(), {"stage": STARTING}

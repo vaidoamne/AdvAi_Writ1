@@ -1,11 +1,11 @@
-"""Episode logging for LegSuspension: raw CSV data, TensorBoard scalars and matplotlib plots.
+#? Episode logging for LegSuspension: raw CSV data, TensorBoard scalars and matplotlib plots.
+#? 
+#? Every step's info (weighted and raw reward terms, named observation) is gathered per env.
+#? When an episode ends it becomes one row of episodes.csv: return and length (from SB3's
+#? Monitor), final stage, the episode total of every reward term, and the max, mean and final
+#? value of every observation entry. Every `trace_every`-th episode is also kept step by step
+#? in steps.csv, so its course within the episode can be plotted.
 
-Every step's info (weighted and raw reward terms, named observation) is gathered per env.
-When an episode ends it becomes one row of episodes.csv: return and length (from SB3's
-Monitor), final stage, the episode total of every reward term, and the max, mean and final
-value of every observation entry. Every `trace_every`-th episode is also kept step by step
-in steps.csv, so its course within the episode can be plotted.
-"""
 from datetime import datetime
 from pathlib import Path
 
@@ -20,7 +20,7 @@ from leg import OBS_NAMES
 
 OBS_STATS = ("max", "mean", "final")
 
-#?y-axis units; names missing here (the reward terms and the return) are unitless rewards
+#? y-axis units; names missing here (the reward terms and the return) are unitless rewards
 UNITS = {
     "hip_angle": "rad", "knee_angle": "rad", "hip_velocity": "rad/s", "knee_velocity": "rad/s",
     "tip_x": "m", "tip_z": "m", "hip_start": "rad", "knee_start": "rad",
@@ -28,9 +28,9 @@ UNITS = {
     "time_since_start": "s", "time_since_push": "s", "energy_since_push": "J",
     "length": "steps", "stage": "0 starting, 1 compressed, 2 recovered",
 }
-#?median and mean lines: rolling over the last TRIM_WINDOW readings, with the TRIM_DROP
-#?highest and lowest discarded; the white mean line gets a thin black outline so it
-#?stays visible on the white background
+#? median and mean lines: rolling over the last TRIM_WINDOW readings, with the TRIM_DROP
+#? highest and lowest discarded; the white mean line gets a thin black outline so it
+#? stays visible on the white background
 TRIM_WINDOW = 10
 TRIM_DROP = 2
 TRIM_KEPT = TRIM_WINDOW - 2 * TRIM_DROP
@@ -40,19 +40,19 @@ MEAN_STYLE = dict(color="white", linewidth=1.2,
 
 
 def run_name():
-    """Timestamp that names one run's logging, plot and TensorBoard folders."""
+    #? Timestamp that names one run's logging, plot and TensorBoard folders.
     return datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
 
 
 def _color(name):
-    """Green for reward terms and the return, orange for penalties, blue for information."""
+    #? Green for reward terms and the return, orange for penalties, blue for information.
     if name.startswith(("r_", "return")):
         return "green"
     return "orange" if name.startswith("p_") else "blue"
 
 
 class EpisodeLog:
-    """Turns the per-step infos of n_envs vectorised envs into episode rows and step traces."""
+    #? Turns the per-step infos of n_envs vectorised envs into episode rows and step traces.
 
     def __init__(self, n_envs, trace_every):
         self.trace_every = trace_every
@@ -61,7 +61,7 @@ class EpisodeLog:
         self.traces = []
 
     def add(self, infos, dones):
-        """Record one vec-env step; return the rows of the episodes that ended on it."""
+        #? Record one vec-env step; return the rows of the episodes that ended on it.
         ended = []
         for i, (info, done) in enumerate(zip(infos, dones)):
             raw = {f"{k}_raw": v for k, v in info["reward_raw"].items()}
@@ -109,14 +109,14 @@ def _ylabel(name, what):
 
 
 def _trimmed(y):
-    """Median and mean of each run of TRIM_WINDOW consecutive readings, after dropping
-    its TRIM_DROP highest and TRIM_DROP lowest; the value is placed at the run's last reading."""
+    #? Median and mean of each run of TRIM_WINDOW consecutive readings, after dropping
+    #? its TRIM_DROP highest and TRIM_DROP lowest; the value is placed at the run's last reading.
     middle = np.sort(sliding_window_view(y, TRIM_WINDOW), axis=1)[:, TRIM_DROP:-TRIM_DROP]
     return np.median(middle, axis=1), middle.mean(axis=1)
 
 
 def _line(ax, x, y, title, color, xlabel, ylabel):
-    """Raw line plus the trimmed rolling median (purple) and mean (white)."""
+    #? Raw line plus the trimmed rolling median (purple) and mean (white).
     ax.plot(x, y, color=color, linewidth=0.8)
     if len(y) >= TRIM_WINDOW:
         median, mean = _trimmed(np.asarray(y, dtype=float))
@@ -130,8 +130,8 @@ def _line(ax, x, y, title, color, xlabel, ylabel):
 
 
 def plot_run(log_dir, plot_dir):
-    """Draw plain plots from a run's CSVs: one per episode metric, one per observation entry
-    (max, mean, final stacked), and one grid per traced episode."""
+    #? Draw plain plots from a run's CSVs: one per episode metric, one per observation entry
+    #? (max, mean, final stacked), and one grid per traced episode.
     episodes = pd.read_csv(log_dir / "episodes.csv")
     reward_cols = [c for c in episodes if c.startswith(("r_", "p_")) and not c.endswith("_raw")]
     (plot_dir / "episodes").mkdir(parents=True, exist_ok=True)
@@ -164,9 +164,9 @@ def plot_run(log_dir, plot_dir):
 
 
 class LogCallback(BaseCallback):
-    """Feeds training steps to an EpisodeLog. Episode metrics go to TensorBoard as means over
-    each rollout. The CSVs are rewritten after every rollout, so an interrupted run keeps
-    its data, and the plots are drawn when training ends."""
+    #? Feeds training steps to an EpisodeLog. Episode metrics go to TensorBoard as means over each rollout
+    #? The CSVs are rewritten after every rollout, so an interrupted run keeps
+    #? its data, and the plots are drawn when training ends.
 
     def __init__(self, log_dir: Path, plot_dir: Path, trace_every: int):
         super().__init__()
