@@ -1,0 +1,18 @@
+# Python 3.12 (tested on 3.12.15, Windows 11, CPU training)
+# Install:  python -m pip install -r requirements.txt
+
+# simulation and environment
+mujoco==3.16.0
+gymnasium==1.4.0
+numpy==2.5.4
+
+# PPO training (torch is the CPU build on Windows/macOS by default)
+stable-baselines3==2.9.0
+torch==2.14.1
+tensorboard==2.21.0    # train.py writes TensorBoard logs
+tqdm==4.70.1           # progress_bar=True in train.py
+rich==15.0.0           # progress_bar=True in train.py
+
+# logging and plots (run_log.py)
+pandas==3.0.6
+matplotlib==3.11.2
