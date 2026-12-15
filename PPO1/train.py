@@ -18,7 +18,7 @@ GAMMA = 0.982
 TRACE_EVERY = 500
 
 
-def main(total_timesteps: int, n_envs: int, out_dir: str, name: str):
+def main(total_timesteps: int, n_envs: int, out_dir: str, name: str, seed: int):
 
     #? every output of this run (TensorBoard, checkpoints, logs, plots, final model, VecNormalize stats)
     #? goes under out_dir/name, so separate runs never mix or overwrite each other
@@ -26,7 +26,8 @@ def main(total_timesteps: int, n_envs: int, out_dir: str, name: str):
     out.mkdir(parents = True, exist_ok = True)
     run = run_name()
     
-    env = make_vec_env(LegSuspension, n_envs=n_envs, seed = 0, vec_env_cls=SubprocVecEnv)
+    #? env i is seeded seed + i, so different --seed values give different episode sequences
+    env = make_vec_env(LegSuspension, n_envs=n_envs, seed = seed, vec_env_cls=SubprocVecEnv)
     env = VecNormalize(env, norm_obs=True, norm_reward=True, clip_obs=10.0, gamma=GAMMA)
     
     #? configuring the PPO model
@@ -64,8 +65,8 @@ def main(total_timesteps: int, n_envs: int, out_dir: str, name: str):
         tensorboard_log = str(out/ "tb"),
         #? Device used is CPU only
         device = "cpu",
-        #? fixed seed so runs can be repeated
-        seed = 0,
+        #? same seed as the envs, so a run can be repeated exactly; vary it for independent runs
+        seed = seed,
         #? 1 prints the training stats table after each rollout
         verbose = 1,
     )
@@ -102,6 +103,11 @@ if __name__ == "__main__":
     #? sub-folder of --out that holds everything from this run, e.g. --name 2F5D2L_3000k
     parser.add_argument("--name", type = str, default="final")
 
+    #? seeds the envs and PPO (network init, sampling); runs with the same seed are identical.
+    #? env i gets seed + i, so space independent runs at least --envs apart (e.g. 0, 100, 200)
+    #? or their env episode sequences overlap
+    parser.add_argument("--seed", type = int, default = 0)
+
     args = parser.parse_args()
 
-    main(args.steps, args.envs, args.out, args.name)
+    main(args.steps, args.envs, args.out, args.name, args.seed)

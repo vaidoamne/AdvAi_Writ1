@@ -20,18 +20,20 @@
                 <geom name="thigh_1_geom" type="mesh"
                     rgba="0.1 0 0.6 1" mesh="thigh_1" pos="0 0 0"
                     euler="0 0 0" contype="0" conaffinity="0" group="2" />
-                <inertial mass="2.6486159062882321"
-                    pos="0.029996883412452463 0.007804595114323353 -0.029996883412344934"
-                    fullinertia="0.00040553981228264393 0.0007070908350269066 0.000405539812721219 3.9137816947814154e-05 0.0002905788556975352 -3.91378169463984e-05" />
+                <!-- PLA, 30 % infill, 0.8 mm solid shell: mesh "exact" (infill) + "shell" (walls) inertia -->
+                <inertial mass="0.0386"
+                    pos="0.02932 0.00772 -0.02932"
+                    fullinertia="2.6070e-05 4.4950e-05 2.6070e-05 2.5244e-06 1.8239e-05 -2.5244e-06" />
                 <body name="tibia_1" pos="0.0 0.0 0.0" euler="0.0 -0.0 0.0">
                     <joint name="knee" type="hinge" axis="0.0 1.0 0.0"
                         pos="0.056569 -0.025 -0.056569" range="-1.22173 1.22173" limited="true"
                         armature="0.01" damping="0.1" />
                     <geom name="tibia_1_geom" type="mesh" rgba="0.1 0.3 0.1 1" mesh="tibia_1"
                         pos="0 0 0" euler="0 0 0" contype="0" conaffinity="0" group="2" />
-                    <inertial mass="2.588042210849052"
-                        pos="0.02919763682503221 -0.015 -0.11526563912426918"
-                        fullinertia="0.0008676712507092212 0.0010583716820936461 0.00022840219747142002 -5.421010862427522e-20 -0.0003809255949778344 -2.168404344971009e-19" />
+                    <!-- PLA, 30 % infill, 0.8 mm solid shell (as thigh_1) -->
+                    <inertial mass="0.0357"
+                        pos="0.02989 -0.015 -0.11377"
+                        fullinertia="5.6975e-05 6.9426e-05 1.5316e-05 0 -2.4824e-05 0" />
                     <body name="fingertip" pos="-0.01 -0.02 -0.2">
                         <geom contype="0" name="fingertip" pos="0 0 0" rgba="0.0 0.8 0.6 1"
                             size=".01" type="sphere" />
@@ -44,7 +46,8 @@
     </worldbody>
 
     <actuator>
-        <motor name="hip" joint="hip" ctrlrange="-1.0 1.0" gear="6" />
-        <motor name="knee" joint="knee" ctrlrange="-1.0 1.0" gear="6" />
+        <!-- idealised motor: gear = 2 x (max gravity torque 0.067 + 1.5 N push x 0.238 m lever) N*m -->
+        <motor name="hip" joint="hip" ctrlrange="-1.0 1.0" gear="0.85" />
+        <motor name="knee" joint="knee" ctrlrange="-1.0 1.0" gear="0.85" />
     </actuator>
 </mujoco>

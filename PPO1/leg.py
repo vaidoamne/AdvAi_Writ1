@@ -12,14 +12,18 @@ ACTUATED = ("hip", "knee")
 #?the 5 push directions as angles in the x-z plane: 0 deg = straight up (+z),
 #?-90 deg = from the left (+x), +90 deg = from the right (-x), +/-45 deg between
 
-PUSH_ANGLES = np.deg2rad(np.linspace(-90.0,90.0,360))
-#PUSH_ANGLES = np.deg2rad([-90, -45, 0, 45, 90])
+#PUSH_ANGLES = np.deg2rad(np.linspace(-90.0,90.0,360))
+PUSH_ANGLES = np.deg2rad([-90,90])
 MIN_PUSH = 0.5                 #?N, lower bound of the random push magnitude
-MAX_PUSH = 1.0                 #?N, upper bound of the random push magnitude
-PUSH_TIME = (0.1, 2)         #?s, random push duration range
-POSE_TOL = 0.2                 #?rad, per-joint tolerance for "recovered to home"
+MAX_PUSH = 1.5                 #?N, upper bound of the random push magnitude
+#? s, random push duration range; from 0.5 s every push has an impulse >= 0.25 N*s,
+#? below which a fully compliant leg could not reach any band
+PUSH_TIME = (0.5, 2.0)
+POSE_TOL = 0.1                 #?rad, per-joint tolerance for "recovered to home"
 STOP_SPEED = 0.1              #?rad/s, below this a joint counts as stopped
-MIN_RETURN_ENERGY = 0.1        #?J, motor energy needed after the push for a return to count
+#?J, motor energy needed after the push for a return to count; 0.1 J at gear 6,
+#?scaled by the motor torque ratio 0.85 / 6
+MIN_RETURN_ENERGY = 0.014
 STARTING, COMPRESSED, RECOVERED = range(3)
 
 #?names of the observation entries, in _get_obs order; info["obs"] uses them as keys
@@ -27,17 +31,23 @@ OBS_NAMES = (
     "hip_angle", "knee_angle", "hip_velocity", "knee_velocity", "tip_x", "tip_z",
     "hip_start", "knee_start", "motor_energy", "push_energy", "pushing",
     "time_since_start", "time_since_push", "energy_since_push",
+    "target", "half_width", "sigma",
 )
 
-#?displacement reward: paid while the push acts, for a fingertip rise inside this band
-#?above its home height, peaking at the band midpoint (0.10 m) with an exponential kernel
-DISPLACE_BAND = (0.055, 0.105) #?m above the home fingertip height
-DISPLACE_SIGMA = 0.02        #?m, kernel width; the band edges get exp(-4) = 2% of the peak
+#?displacement = fingertip movement along the push direction, positive when it yields.
+#?Each episode draws one band (fractions of MODEL_HEIGHT) and one kernel width; the
+#?reward is 1 on a plateau of midpoint +/- PLATEAU x band width, then tapers with a
+#?Gaussian of width sigma = fraction x taper distance, and is 0 outside the band.
+#?20-25 % lies inside 20-30 % on purpose: same region, tighter tolerance.
+MODEL_HEIGHT = 0.22            #?m
+BANDS = MODEL_HEIGHT * np.array([(0.15, 0.20), (0.20, 0.25), (0.20, 0.30), (0.30, 0.40), (0.40, 0.45)])
+PLATEAU = 0.10
+SIGMA_FRACS = np.linspace(0.35, 0.70, 10)  #?band-edge reward from 0.03 % to 13 % of the peak
 OVERSHOOT_SCALE = 0.015        #?m, growth length of the exponential penalty above the band
-HEIGHT_PENALTY = 15.0          #?paid once when the fingertip rises past max_height
+HEIGHT_PENALTY = 15.0          #?paid once when the fingertip passes max_height
 TIMEOUT_PENALTY = 0.2          #?paid once when the episode times out or the leg gets stuck
 
-#?push arrow: length is proportional to force (5-15 N -> 0.10-0.30 m), head on the
+#?push arrow: length is proportional to force (0.5-1.5 N -> 0.05-0.15 m), head on the
 #?fingertip surface; colour runs through these stops, evenly spaced from MIN_PUSH to MAX_PUSH
 ARROW_SCALE = 0.1             #?m of arrow per N
 ARROW_WIDTH = 0.01             #?m, shaft radius
@@ -55,7 +65,9 @@ class _Episode:
     start_q: np.ndarray        #? home pose = the joint angles this episode starts in
     force: np.ndarray          #? world-frame push vector applied to the fingertip
     push_steps: int            #? number of env steps the push lasts
-    home_tip: np.ndarray       #? fingertip position at the home pose (ghost + height ref)
+    home_tip: np.ndarray       #? fingertip position at the home pose (ghost + displacement ref)
+    band: np.ndarray           #? m, (low, high) displacement band drawn for this episode
+    sigma: float               #? m, Gaussian taper width drawn for this episode
     prev_action: np.ndarray = field(default_factory=lambda: np.zeros(2))
     motor_energy: float = 0.0  #? Joules, sum of |joint torque * angle change| so far
     push_energy: float = 0.0   #? Joules, measures the energy exerted by the push on the fingertip
@@ -81,7 +93,7 @@ class LegSuspension(gym.Env):
         reset_noise: float = 0.02,
         #! task specific
         max_response_time: float = 5,
-        max_height: float = 0.2,
+        max_height: float = 0.6 * MODEL_HEIGHT,
     ):
 
         super().__init__()
@@ -101,7 +113,7 @@ class LegSuspension(gym.Env):
         ###?*max response time: how long the leg may sit still away from home
         ###?*after the push before the episode ends as "stuck"
         ###?*
-        ###?*max height: how far the fingertip may rise above its home height
+        ###?*max height: how far the fingertip may be displaced along the push
         ###?*(how compressed the leg may get) before the episode ends as a failure
         self.max_response_time = max_response_time
         self.max_height = max_height
@@ -149,6 +161,8 @@ class LegSuspension(gym.Env):
         #?  [11] time since the episode started   [12] time since the push ended   (s)
         #?  [13] energy since push: motor energy spent since the push ended (J); a return
         #?       only counts as recovered once this reaches MIN_RETURN_ENERGY
+        #?  [14] target displacement (band midpoint)  [15] band half-width  [16] sigma   (m)
+        #?       the goal the reward asks for, so one policy can serve every band (UVFA)
         ep = self.ep
         return np.concatenate([
             self.data.qpos[self.q_adr],
@@ -160,6 +174,7 @@ class LegSuspension(gym.Env):
                 0 < ep.t <= ep.push_steps,
                 ep.t * self.dt, max(0, ep.t - ep.push_steps) * self.dt,
                 ep.return_energy,
+                ep.band.mean(), np.ptp(ep.band) / 2, ep.sigma,
             ],
         ]).astype(np.float32)
 
@@ -178,7 +193,8 @@ class LegSuspension(gym.Env):
 
         #?Read back the state and derive the flags the rest of step() needs.
         q, dq = self.data.qpos[self.q_adr], self.data.qvel[self.v_adr]
-        rise = self.data.xpos[self.tip_id, 2] - ep.home_tip[2]              #? fingertip height difference compared to initial starting position
+        push_dir = ep.force / np.linalg.norm(ep.force)                      #? unit vector of the push
+        disp = (self.data.xpos[self.tip_id] - ep.home_tip) @ push_dir       #? fingertip displacement along the push, positive when it yields
         dev = np.abs(q - ep.start_q)                                        #? deviation from starting position for each joint
         after = ep.t >= ep.push_steps                                       #? True once the push has finished
         home = np.all(dev <= POSE_TOL)                                      #? Check if both joints are back to initial position (within tolerance POSE_TOL 0.2 rad)
@@ -221,16 +237,16 @@ class LegSuspension(gym.Env):
 
 
         #?End conditions. Recovering ends the episode (as reaching the target does
-        #?in Wiberg et al. 2023). Failures: the fingertip rises more than max_height
-        #?above home (HEIGHT_PENALTY), or the leg is stuck for max_response_time
+        #?in Wiberg et al. 2023). Failures: the fingertip is displaced more than max_height
+        #?along the push (HEIGHT_PENALTY), or the leg is stuck for max_response_time
         #?(5 s = 500 steps) or runs out of time (TIMEOUT_PENALTY).
         #? END CONDITION 
         #* Recovery ends episode (as depicted in Wiberg et al. 2023)
         #! FAILURE
-        #! fingertip rises above max_height (relative to starting position)
+        #! fingertip displaced along the push beyond max_height (relative to starting position)
         #! leg surpasses max_response_time  (5 s in the previously defined still position)
         #! simulation runs out of time and TIMEOUT_PENALTY is applied
-        too_high = rise > self.max_height                               #? too compliant, does not fight back on push
+        too_high = disp > self.max_height                               #? too compliant, does not fight back on push
         stuck = ep.still >= self.max_response_time / self.dt            #? does not move for too long
         terminated = bool(ep.stage == RECOVERED or too_high or stuck)   #? terminate if recovered, too compliant or too slow to move
         truncated = ep.t >= self.max_episode_steps                      #? if the current steps are under the max steps allowed 
@@ -246,12 +262,14 @@ class LegSuspension(gym.Env):
         #? Reward terms (penalties are already negative, so reward is a plain sum).
         yielding = drive <= 0 or np.all(np.abs(dq) < STOP_SPEED)
         
-        #? in order to define a spring behaviour we have to teach it an idealised behaviour 
+        #? in order to define a spring behaviour we have to teach it an idealised behaviour
         #? this displacement band refers to the compliance of the spring and can be tuned
-        #? a close band results in a stiffer suspension 
+        #? a close band results in a stiffer suspension
         #? a far away band results in a complaint spring
-        #? the band size reflects the response of the spring                         
-        in_band = DISPLACE_BAND[0] <= rise <= DISPLACE_BAND[1]
+        #? a narrow band asks for a more precise response
+        low, high = ep.band
+        in_band = low <= disp <= high
+        taper = max(0.0, abs(disp - (low + high) / 2) - PLATEAU * (high - low))  #? distance past the plateau
         d_prev = np.linalg.norm(q_prev - ep.start_q)
         d = np.linalg.norm(q - ep.start_q)
         
@@ -259,11 +277,12 @@ class LegSuspension(gym.Env):
         excess = max(0.0, ep.motor_energy - ep.push_energy)  
         terms = {
             #? max displacement reward is 1 and is only applied if:
-            #? the pushing force is active
-            #? the finger tip is inside of the band, with max reward at the middle of the band  
+            #? the pushing force is active and has done net positive work on the tip
+            #? (so gravity alone cannot carry the tip into the band and be paid)
+            #? the finger tip is inside of the band: 1 on the plateau, Gaussian taper beyond it
             #? motors are not driving (to not push itself in the band)
-            "r_displacement": pushing * in_band * yielding
-            * np.exp(-((rise - np.mean(DISPLACE_BAND)) / DISPLACE_SIGMA) ** 2),
+            "r_displacement": pushing * (ep.push_energy > 0) * in_band * yielding
+            * np.exp(-(taper / ep.sigma) ** 2),
             
             #? Wiberg et al. (2023) based progress term which is the rate of approach to home
             #? calculated with (d_prev - d) * control frequency, in rad/s
@@ -284,8 +303,8 @@ class LegSuspension(gym.Env):
             #? penalty is exponential,
             #? 0 at band top
             #? 1 at max height 
-            "p_overshoot": -min(1.0, np.expm1(max(0.0, rise - DISPLACE_BAND[1]) / OVERSHOOT_SCALE)
-                                / np.expm1((self.max_height - DISPLACE_BAND[1]) / OVERSHOOT_SCALE)),
+            "p_overshoot": -min(1.0, np.expm1(max(0.0, disp - high) / OVERSHOOT_SCALE)
+                                / np.expm1((self.max_height - high) / OVERSHOOT_SCALE)),
             
             #? the squared change in action which is used to prevent jitteriness 
             "p_smoothness": -np.sum((action - ep.prev_action) ** 2),
@@ -386,9 +405,9 @@ class LegSuspension(gym.Env):
         mujoco.mj_forward(self.model, self.data)
 
 
-        #?Sample this episode's push: one of the 5 directions, a magnitude in
+        #?Sample this episode's push: a direction from PUSH_ANGLES, a magnitude in
         #?[MIN_PUSH, MAX_PUSH] N, and a duration in PUSH_TIME converted to whole env steps.
-        
+
         #? get the push direction for this episode randomly between the list of possible choices
         #? get the push strength randomly from [MIN_PUSH, MAX_PUSH] range
         #? get the push duration randomly from PUSH_TIME range and convert to env steps
@@ -396,8 +415,17 @@ class LegSuspension(gym.Env):
         force = self.np_random.uniform(MIN_PUSH, MAX_PUSH) * np.array([-np.sin(th), 0.0, np.cos(th)])
         push_steps = round(self.np_random.uniform(*PUSH_TIME) / self.dt)
 
+        #? draw the displacement band and the taper width as a fraction of the taper distance
+        #? (half-width minus the plateau). Evaluation can fix them with
+        #? options={"band": index into BANDS, "sigma_frac": value}; both are still drawn
+        #? first, so the rest of the episode matches the random one for the same seed
+        options = options or {}
+        band = BANDS[options.get("band", self.np_random.integers(len(BANDS)))]
+        sigma_frac = options.get("sigma_frac", self.np_random.choice(SIGMA_FRACS))
+        sigma = sigma_frac * np.ptp(band) * (0.5 - PLATEAU)
+
         #? store the start position start_q noise free for:
         #? recovery target position (home)
         #? comparison with progress reward and state
-        self.ep = _Episode(start_q, force, push_steps, home_tip)
+        self.ep = _Episode(start_q, force, push_steps, home_tip, band, sigma)
         return self._get_obs(), {"stage": STARTING}

@@ -26,6 +26,7 @@ UNITS = {
     "tip_x": "m", "tip_z": "m", "hip_start": "rad", "knee_start": "rad",
     "motor_energy": "J", "push_energy": "J", "pushing": "0 = no, 1 = yes",
     "time_since_start": "s", "time_since_push": "s", "energy_since_push": "J",
+    "target": "m", "half_width": "m", "sigma": "m",
     "length": "steps", "stage": "0 starting, 1 compressed, 2 recovered",
 }
 #? median and mean lines: rolling over the last TRIM_WINDOW readings, with the TRIM_DROP
